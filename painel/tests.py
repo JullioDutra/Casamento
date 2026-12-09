@@ -155,3 +155,20 @@ class CheckListTests(TestCase):
         self.client.logout()
         r = self.post("lista_confirmados", [self.mae.pk], confirmados=1)
         self.assertEqual(r.status_code, 302)
+
+    def test_editar_quantidade_da_confirmacao_do_site(self):
+        rsvp = RSVP.objects.get(nome_completo="Maria Souza")
+        r = self.post("rsvp_quantidade", [rsvp.pk], quantidade=4).json()
+        self.assertEqual(r["convidado"]["id"], self.mae.pk)
+        self.assertEqual(r["convidado"]["quantidade_confirmada"], 4)
+        self.assertEqual(r["resumo"]["pessoas_confirmadas"], 4)
+        rsvp.refresh_from_db()
+        self.assertEqual(rsvp.quantidade_convidados, 4)
+        self.assertEqual(self.post("rsvp_quantidade", [rsvp.pk], quantidade="x").status_code, 400)
+
+    def test_editar_confirmacao_sem_convite(self):
+        solto = RSVP.objects.create(nome_completo="Fulano Sem Lista", telefone="9", quantidade_convidados=1)
+        r = self.post("rsvp_quantidade", [solto.pk], quantidade=3).json()
+        self.assertNotIn("convidado", r)
+        solto.refresh_from_db()
+        self.assertEqual(solto.quantidade_convidados, 3)

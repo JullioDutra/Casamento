@@ -434,3 +434,17 @@ def lista_adicionar(request):
 def lista_excluir(request, pk):
     get_object_or_404(ConvidadoLista, pk=pk).delete()
     return _estado()
+
+
+@login_required
+@require_POST
+def rsvp_quantidade(request, pk):
+    rsvp = get_object_or_404(RSVP, pk=pk)
+    quantidade = _inteiro(_dados(request).get("quantidade"), minimo=1)
+    if quantidade is None:
+        return JsonResponse({"erro": "Quantidade inválida."}, status=400)
+    rsvp.quantidade_convidados = quantidade
+    rsvp.save(update_fields=["quantidade_convidados"])
+    linhas, _ = montar_lista()
+    convite = next((l["obj"].pk for l in linhas if rsvp in l["rsvps_todos"]), None)
+    return _estado(convite)

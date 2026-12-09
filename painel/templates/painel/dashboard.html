@@ -741,9 +741,9 @@
               {% if rsvp.vinculo %}<span class="block text-[11px] text-emerald-700">↳ convite de {{ rsvp.vinculo.convidado.nome }}</span>{% endif %}
               <span class="text-xs text-stone-400">{{ rsvp.telefone|default:"Sem telefone" }} • {{ rsvp.criado_em|date:"d/m/Y H:i" }}</span>
             </div>
-            <span class="bg-[#8A1538]/10 text-[#8A1538] text-xs font-semibold px-2.5 py-1 rounded-full">
-              {{ rsvp.quantidade_convidados }} pess.
-            </span>
+            <label class="flex items-center gap-1 text-xs text-[#8A1538] font-medium shrink-0">
+              <input type="number" min="1" value="{{ rsvp.quantidade_convidados }}" data-rsvp="{{ rsvp.pk }}" onchange="rsvpQuantidade({{ rsvp.pk }}, this.value)" title="Editar quantidade" class="rsvp-qtd w-12 border border-stone-200 rounded-md px-1 py-1 text-center text-sm font-semibold outline-none focus:border-[#8A1538]"> pess.
+            </label>
           </div>
 
           {% if rsvp.mensagem %}
@@ -782,7 +782,7 @@
               <td class="px-6 py-3.5 font-medium text-stone-800 whitespace-nowrap">{{ rsvp.nome_completo }}{% if rsvp.vinculo %}<span class="block text-[11px] font-normal text-emerald-700">↳ convite de {{ rsvp.vinculo.convidado.nome }}</span>{% endif %}</td>
               <td class="px-4 py-3.5 text-stone-500 whitespace-nowrap">{{ rsvp.telefone|default:"—" }}</td>
               <td class="px-4 py-3.5 text-center">
-                <span class="bg-stone-100 text-stone-800 font-semibold px-2.5 py-1 rounded-md text-xs">{{ rsvp.quantidade_convidados }}</span>
+                <input type="number" min="1" value="{{ rsvp.quantidade_convidados }}" data-rsvp="{{ rsvp.pk }}" onchange="rsvpQuantidade({{ rsvp.pk }}, this.value)" title="Editar quantidade" class="rsvp-qtd w-14 border border-stone-200 rounded-md px-1 py-1 text-center text-sm font-semibold outline-none focus:border-[#8A1538]">
               </td>
               <td class="px-6 py-3.5 max-w-md">
                 {% if rsvp.mensagem %}
@@ -1081,7 +1081,9 @@
 
     function clLinha(c) {
       const st = clStatus(c);
-      const site = c.confirmacoes_site.map(r => `${clEsc(r.nome)} (${r.quantidade})`).join(', ');
+      const site = c.confirmacoes_site.map(r =>
+        `<button type="button" onclick="rsvpEditar(${r.id})" class="underline decoration-dotted hover:text-emerald-900" title="Editar quantidade desta confirmação">${clEsc(r.nome)} (${r.quantidade})</button>`
+      ).join(', ');
       const cheio = c.confirmado && !c.faltam;
       return `
         <tr data-id="${c.id}" class="${st.linha} transition-colors">
@@ -1190,6 +1192,22 @@
       const dados = await clPost(CL.urls.excluir(id));
       if (dados) CL.dados = CL.dados.filter(x => x.id !== id);
       clRender();
+    }
+
+    // Editar a quantidade de uma confirmação feita pelo site (aba RSVP e Check-list)
+    async function rsvpQuantidade(id, valor) {
+      const dados = await clPost(`{% url 'painel:rsvp_quantidade' 0 %}`.replace('/0/', `/${id}/`), {quantidade: Number(valor) || 1});
+      if (!dados) return;
+      // mantém os campos da aba RSVP (celular e computador) com o mesmo valor
+      document.querySelectorAll(`.rsvp-qtd[data-rsvp="${id}"]`).forEach(i => i.value = Math.max(Number(valor) || 1, 1));
+      clAtualizar(dados);
+    }
+    function rsvpEditar(id) {
+      const r = CL.dados.flatMap(c => c.confirmacoes_site).find(x => x.id === id);
+      const novo = prompt(`Quantas pessoas vêm na confirmação de ${r.nome}?`, r.quantidade);
+      if (novo === null || Number(novo) === r.quantidade) return;
+      if (!(Number(novo) >= 1)) { alert('Informe um número a partir de 1.'); return; }
+      rsvpQuantidade(id, novo);
     }
 
     document.getElementById('cl-form-add').addEventListener('submit', async (e) => {

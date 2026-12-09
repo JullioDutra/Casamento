@@ -18,6 +18,7 @@ urlpatterns = [
     path("convidado/<int:pk>/excluir/", views.excluir_convidado, name="excluir_convidado"),
     path("relatorio-pdf/", views.relatorio_pdf, name="relatorio_pdf"),
     path("rsvp/<int:pk>/vincular/", views.vincular_rsvp, name="vincular_rsvp"),
+    path("rsvp/<int:pk>/quantidade/", views.rsvp_quantidade, name="rsvp_quantidade"),
     path("rsvp/<int:pk>/desvincular/", views.desvincular_rsvp, name="desvincular_rsvp"),
     path("adicionar-presente/", views.adicionar_presente, name="adicionar_presente"),
     path("presente/<int:pk>/alternar/", views.alternar_presente, name="alternar_presente"),
