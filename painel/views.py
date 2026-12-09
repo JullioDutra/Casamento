@@ -1,16 +1,18 @@
 import csv
 import io
+import json
 from decimal import Decimal
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 from convite.models import Presente, Presenteador, RSVP
 
+from .api import linha_json, resumo
 from .forms import ConvidadoManualForm, PresenteForm, UploadPlanilhaForm
 from .models import ConvidadoLista, VinculoRSVP
 from .relatorio import gerar_pdf, montar_lista
@@ -73,7 +75,11 @@ def dashboard(request):
     )
     proxima_ordem = (ultima_ordem + 1) if ultima_ordem is not None else 1
 
+    lista_json = [linha_json(l) for l in sorted(linhas, key=lambda l: normalizar_nome(l["obj"].nome))]
+
     context = {
+        "lista_json": lista_json,
+        "lista_resumo": resumo(linhas, rsvps_sem_vinculo),
         "linhas": page_obj,  # Enviado para não quebrar templates antigos (se houver)
         "page_obj": page_obj,
         "rsvps": rsvps,
@@ -342,3 +348,89 @@ def relatorio_pdf(request):
     response = HttpResponse(gerar_pdf(linhas, sem_vinculo), content_type="application/pdf")
     response["Content-Disposition"] = 'attachment; filename="relatorio_confirmacoes.pdf"'
     return response
+
+
+# --- Check-list (aba de gestão rápida, sem recarregar a página) ---
+
+def _dados(request):
+    try:
+        return json.loads(request.body or b"{}")
+    except ValueError:
+        return {}
+
+
+def _inteiro(valor, minimo=0):
+    try:
+        return max(int(valor), minimo)
+    except (TypeError, ValueError):
+        return None
+
+
+def _estado(pk=None):
+    linhas, sem_vinculo = montar_lista()
+    dados = {"resumo": resumo(linhas, sem_vinculo)}
+    if pk is not None:
+        linha = next((l for l in linhas if l["obj"].pk == pk), None)
+        dados["convidado"] = linha_json(linha) if linha else None
+    return JsonResponse(dados)
+
+
+def definir_confirmados(convidado, quantidade):
+    """
+    Ajusta o convite para ter `quantidade` pessoas confirmadas. As confirmações
+    vindas do site não podem ser desfeitas aqui, então elas são o mínimo.
+    """
+    linha = next(l for l in montar_lista()[0] if l["obj"].pk == convidado.pk)
+    pelo_site = sum(r.quantidade_convidados for r in linha["rsvps_todos"])
+    convidado.confirmado_manual = False
+    convidado.confirmados_extra = max(quantidade, pelo_site) - pelo_site
+    convidado.save(update_fields=["confirmado_manual", "confirmados_extra"])
+
+
+@login_required
+@require_POST
+def lista_confirmados(request, pk):
+    convidado = get_object_or_404(ConvidadoLista, pk=pk)
+    quantidade = _inteiro(_dados(request).get("confirmados"))
+    if quantidade is None:
+        return JsonResponse({"erro": "Quantidade inválida."}, status=400)
+    definir_confirmados(convidado, quantidade)
+    return _estado(pk)
+
+
+@login_required
+@require_POST
+def lista_esperados(request, pk):
+    convidado = get_object_or_404(ConvidadoLista, pk=pk)
+    quantidade = _inteiro(_dados(request).get("quantidade_esperada"), minimo=1)
+    if quantidade is None:
+        return JsonResponse({"erro": "Quantidade inválida."}, status=400)
+    convidado.quantidade_esperada = quantidade
+    convidado.save(update_fields=["quantidade_esperada"])
+    return _estado(pk)
+
+
+@login_required
+@require_POST
+def lista_adicionar(request):
+    dados = _dados(request)
+    nome = str(dados.get("nome") or "").strip()
+    if not nome:
+        return JsonResponse({"erro": "Informe o nome."}, status=400)
+    quantidade = _inteiro(dados.get("quantidade_esperada") or 1, minimo=1) or 1
+    convidado = ConvidadoLista.objects.create(
+        nome=nome[:150],
+        quantidade_esperada=quantidade,
+        grupo=str(dados.get("grupo") or "").strip()[:100],
+        telefone=str(dados.get("telefone") or "").strip()[:30],
+    )
+    if dados.get("confirmado"):
+        definir_confirmados(convidado, quantidade)
+    return _estado(convidado.pk)
+
+
+@login_required
+@require_POST
+def lista_excluir(request, pk):
+    get_object_or_404(ConvidadoLista, pk=pk).delete()
+    return _estado()

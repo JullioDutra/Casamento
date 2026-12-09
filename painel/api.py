@@ -58,6 +58,7 @@ def linha_json(l):
         "quantidade_confirmada": l["qtd_confirmada"],
         "faltam": l["faltam"],
         "confirmado": l["confirmado"],
+        "confirmados_site": sum(r.quantidade_convidados for r in l["rsvps_todos"]),
         "confirmacoes_site": [rsvp_json(r) for r in l["rsvps_todos"]],
     }
 
