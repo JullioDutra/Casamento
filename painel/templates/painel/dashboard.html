@@ -266,6 +266,12 @@
          BARRA DE ABAS (NAVEGAÇÃO ENTRE SEÇÕES)
          ========================================== -->
     <div class="flex gap-2 border-b border-stone-200 pb-3 no-print overflow-x-auto">
+      <button type="button" id="tab-btn-checklist" onclick="ativarAba('checklist')" class="tab-btn px-4 py-2.5 rounded-xl bg-white border border-stone-200 text-stone-600 hover:border-[#8A1538] text-xs font-medium uppercase tracking-wider flex items-center gap-2 shrink-0 transition-all">
+        <i data-lucide="list-checks" class="w-4 h-4"></i>
+        Check-list
+        <span id="cl-tab-contador" class="bg-stone-100 text-stone-700 px-2 py-0.5 rounded-full text-[10px]">{{ lista_resumo.pessoas_confirmadas }}/{{ lista_resumo.pessoas_esperadas }}</span>
+      </button>
+
       <button type="button" id="tab-btn-convidados" onclick="ativarAba('convidados')" class="tab-btn px-4 py-2.5 rounded-xl bg-[#8A1538] text-white text-xs font-medium uppercase tracking-wider flex items-center gap-2 shrink-0 shadow-sm transition-all">
         <i data-lucide="users" class="w-4 h-4"></i>
         Lista de Convidados
@@ -284,6 +290,89 @@
         <span class="bg-emerald-100 text-emerald-800 font-semibold px-2 py-0.5 rounded-full text-[10px]">{{ presentes_recebidos|length }}</span>
       </button>
     </div>
+
+    <!-- ==========================================
+         ABA CHECK-LIST: gestão rápida, sem recarregar a página
+         ========================================== -->
+    <section id="aba-checklist" class="aba-conteudo hidden bg-white rounded-xl border border-stone-200/80 shadow-sm overflow-hidden no-print">
+      <div class="p-4 md:p-6 border-b border-stone-100 bg-stone-50/60 space-y-4">
+        <div class="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h3 class="font-cormorant text-2xl font-semibold text-[#8A1538]">Check-list de Presença</h3>
+            <p class="text-stone-400 text-xs mt-0.5">Marque, ajuste quantidades e adicione pessoas: tudo salva na hora.</p>
+          </div>
+          <span id="cl-salvando" class="text-xs text-stone-400 opacity-0 transition-opacity flex items-center gap-1"><i data-lucide="loader" class="w-3.5 h-3.5 animate-spin"></i> Salvando…</span>
+        </div>
+
+        <!-- Totais -->
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+          <div class="bg-white rounded-lg border border-stone-200 p-3 text-center">
+            <p class="font-cormorant text-3xl font-semibold text-emerald-600" id="cl-pessoas-conf">0</p>
+            <p class="text-[10px] uppercase tracking-widest text-stone-400">Pessoas confirmadas</p>
+          </div>
+          <div class="bg-white rounded-lg border border-stone-200 p-3 text-center">
+            <p class="font-cormorant text-3xl font-semibold text-amber-600" id="cl-pessoas-faltam">0</p>
+            <p class="text-[10px] uppercase tracking-widest text-stone-400">Faltam confirmar</p>
+          </div>
+          <div class="bg-white rounded-lg border border-stone-200 p-3 text-center">
+            <p class="font-cormorant text-3xl font-semibold text-[#8A1538]" id="cl-pessoas-esp">0</p>
+            <p class="text-[10px] uppercase tracking-widest text-stone-400">Pessoas esperadas</p>
+          </div>
+          <div class="bg-white rounded-lg border border-stone-200 p-3 text-center">
+            <p class="font-cormorant text-3xl font-semibold text-stone-700"><span id="cl-conv-conf">0</span><span class="text-lg text-stone-400">/<span id="cl-conv-total">0</span></span></p>
+            <p class="text-[10px] uppercase tracking-widest text-stone-400">Convites confirmados</p>
+          </div>
+        </div>
+        <div class="w-full h-2 bg-stone-200/70 rounded-full overflow-hidden">
+          <div id="cl-barra" class="h-full bg-emerald-500 rounded-full transition-all duration-500" style="width:0%"></div>
+        </div>
+
+        <!-- Adicionar rápido -->
+        <form id="cl-form-add" class="grid grid-cols-12 gap-2 bg-white border border-stone-200 rounded-lg p-2.5" autocomplete="off">
+          <input name="nome" required placeholder="Nome da pessoa / família" class="col-span-12 sm:col-span-5 border border-stone-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-[#8A1538]">
+          <input name="quantidade_esperada" type="number" min="1" value="1" title="Quantas pessoas" class="col-span-3 sm:col-span-1 border border-stone-200 rounded-lg px-2 py-2 text-sm text-center outline-none focus:border-[#8A1538]">
+          <input name="grupo" list="cl-grupos" placeholder="Grupo (opcional)" class="col-span-9 sm:col-span-3 border border-stone-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-[#8A1538]">
+          <label class="col-span-6 sm:col-span-1 flex items-center justify-center gap-1.5 text-xs text-stone-600 cursor-pointer select-none whitespace-nowrap">
+            <input name="confirmado" type="checkbox" class="w-4 h-4 accent-emerald-600"> Já confirmou
+          </label>
+          <button type="submit" class="col-span-6 sm:col-span-2 bg-[#8A1538] text-white rounded-lg text-xs uppercase tracking-widest font-medium hover:bg-[#71102d] flex items-center justify-center gap-1.5 py-2">
+            <i data-lucide="user-plus" class="w-4 h-4"></i> Adicionar
+          </button>
+          <datalist id="cl-grupos"></datalist>
+        </form>
+
+        <!-- Busca e filtro -->
+        <div class="flex flex-col sm:flex-row gap-2">
+          <div class="relative flex-1">
+            <i data-lucide="search" class="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+            <input id="cl-busca" type="search" placeholder="Buscar por nome, grupo ou quem confirmou pelo site…" class="w-full border border-stone-200 rounded-lg pl-9 pr-3 py-2 text-sm bg-white outline-none focus:border-[#8A1538]">
+          </div>
+          <div class="flex bg-white border border-stone-200 rounded-lg p-1 text-xs font-medium" id="cl-filtros">
+            <button type="button" data-filtro="todos" class="cl-filtro px-3 py-1.5 rounded-md">Todos <span data-cont="todos"></span></button>
+            <button type="button" data-filtro="faltam" class="cl-filtro px-3 py-1.5 rounded-md">Faltam <span data-cont="faltam"></span></button>
+            <button type="button" data-filtro="confirmados" class="cl-filtro px-3 py-1.5 rounded-md">Confirmados <span data-cont="confirmados"></span></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto w-full">
+        <table class="w-full text-sm text-left">
+          <thead class="bg-stone-50/80 text-stone-400 text-[11px] uppercase tracking-wider border-b border-stone-100">
+            <tr>
+              <th class="pl-3 sm:pl-4 pr-1 sm:pr-2 py-3 w-10 text-center">✓</th>
+              <th class="px-2 py-3 font-medium">Convidado</th>
+              <th class="px-2 py-3 font-medium hidden md:table-cell">Grupo</th>
+              <th class="px-1 sm:px-2 py-3 font-medium text-center"><span class="sm:hidden">Esp.</span><span class="hidden sm:inline">Esperados</span></th>
+              <th class="px-1 sm:px-2 py-3 font-medium text-center"><span class="sm:hidden">Conf.</span><span class="hidden sm:inline">Confirmados</span></th>
+              <th class="px-2 py-3 font-medium text-center hidden sm:table-cell">Status</th>
+              <th class="pl-2 pr-4 py-3 w-10"></th>
+            </tr>
+          </thead>
+          <tbody id="cl-corpo" class="divide-y divide-stone-100"></tbody>
+        </table>
+        <p id="cl-vazio" class="hidden p-10 text-center text-stone-400 text-sm">Nenhum convidado encontrado.</p>
+      </div>
+    </section>
 
     <!-- ==========================================
          ABA 1: LISTA DE CONVIDADOS
@@ -652,9 +741,9 @@
               {% if rsvp.vinculo %}<span class="block text-[11px] text-emerald-700">↳ convite de {{ rsvp.vinculo.convidado.nome }}</span>{% endif %}
               <span class="text-xs text-stone-400">{{ rsvp.telefone|default:"Sem telefone" }} • {{ rsvp.criado_em|date:"d/m/Y H:i" }}</span>
             </div>
-            <span class="bg-[#8A1538]/10 text-[#8A1538] text-xs font-semibold px-2.5 py-1 rounded-full">
-              {{ rsvp.quantidade_convidados }} pess.
-            </span>
+            <label class="flex items-center gap-1 text-xs text-[#8A1538] font-medium shrink-0">
+              <input type="number" min="1" value="{{ rsvp.quantidade_convidados }}" data-rsvp="{{ rsvp.pk }}" onchange="rsvpQuantidade({{ rsvp.pk }}, this.value)" title="Editar quantidade" class="rsvp-qtd w-12 border border-stone-200 rounded-md px-1 py-1 text-center text-sm font-semibold outline-none focus:border-[#8A1538]"> pess.
+            </label>
           </div>
 
           {% if rsvp.mensagem %}
@@ -693,7 +782,7 @@
               <td class="px-6 py-3.5 font-medium text-stone-800 whitespace-nowrap">{{ rsvp.nome_completo }}{% if rsvp.vinculo %}<span class="block text-[11px] font-normal text-emerald-700">↳ convite de {{ rsvp.vinculo.convidado.nome }}</span>{% endif %}</td>
               <td class="px-4 py-3.5 text-stone-500 whitespace-nowrap">{{ rsvp.telefone|default:"—" }}</td>
               <td class="px-4 py-3.5 text-center">
-                <span class="bg-stone-100 text-stone-800 font-semibold px-2.5 py-1 rounded-md text-xs">{{ rsvp.quantidade_convidados }}</span>
+                <input type="number" min="1" value="{{ rsvp.quantidade_convidados }}" data-rsvp="{{ rsvp.pk }}" onchange="rsvpQuantidade({{ rsvp.pk }}, this.value)" title="Editar quantidade" class="rsvp-qtd w-14 border border-stone-200 rounded-md px-1 py-1 text-center text-sm font-semibold outline-none focus:border-[#8A1538]">
               </td>
               <td class="px-6 py-3.5 max-w-md">
                 {% if rsvp.mensagem %}
@@ -939,8 +1028,203 @@
     </div>
   </div>
 
+  {{ lista_json|json_script:"dados-lista" }}
+  {{ lista_resumo|json_script:"dados-resumo" }}
   <script>
-    lucide.createIcons();
+    if (window.lucide) lucide.createIcons();
+
+    // ================= CHECK-LIST =================
+    const CL = {
+      dados: JSON.parse(document.getElementById('dados-lista').textContent),
+      resumo: JSON.parse(document.getElementById('dados-resumo').textContent),
+      filtro: 'todos',
+      busca: '',
+      csrf: '{{ csrf_token }}',
+      urls: {
+        adicionar: "{% url 'painel:lista_adicionar' %}",
+        confirmados: (id) => `{% url 'painel:lista_confirmados' 0 %}`.replace('/0/', `/${id}/`),
+        esperados: (id) => `{% url 'painel:lista_esperados' 0 %}`.replace('/0/', `/${id}/`),
+        excluir: (id) => `{% url 'painel:lista_excluir' 0 %}`.replace('/0/', `/${id}/`),
+      },
+    };
+
+    const clNorm = (t) => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    const clEsc = (t) => String(t ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+    async function clPost(url, corpo) {
+      const aviso = document.getElementById('cl-salvando');
+      aviso.style.opacity = 1;
+      try {
+        const resp = await fetch(url, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json', 'X-CSRFToken': CL.csrf},
+          body: JSON.stringify(corpo || {}),
+        });
+        const dados = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(dados.erro || 'Não foi possível salvar.');
+        if (dados.resumo) CL.resumo = dados.resumo;
+        return dados;
+      } catch (e) {
+        alert(e.message || 'Sem conexão. Tente de novo.');
+        return null;
+      } finally {
+        aviso.style.opacity = 0;
+      }
+    }
+
+    function clStatus(c) {
+      if (!c.confirmado) return {txt: 'Pendente', cls: 'badge-pendente', linha: ''};
+      if (c.faltam) return {txt: `Faltam ${c.faltam}`, cls: 'bg-amber-100 text-amber-800', linha: 'bg-amber-50/40'};
+      const aMais = c.quantidade_confirmada - c.quantidade_esperada;
+      return {txt: aMais > 0 ? `Confirmado (+${aMais})` : 'Confirmado', cls: 'badge-confirmado', linha: 'bg-emerald-50/40'};
+    }
+
+    function clLinha(c) {
+      const st = clStatus(c);
+      const site = c.confirmacoes_site.map(r =>
+        `<button type="button" onclick="rsvpEditar(${r.id})" class="underline decoration-dotted hover:text-emerald-900" title="Editar quantidade desta confirmação">${clEsc(r.nome)} (${r.quantidade})</button>`
+      ).join(', ');
+      const cheio = c.confirmado && !c.faltam;
+      return `
+        <tr data-id="${c.id}" class="${st.linha} transition-colors">
+          <td class="pl-3 sm:pl-4 pr-1 sm:pr-2 py-2.5 text-center">
+            <input type="checkbox" ${cheio ? 'checked' : ''} ${c.confirmado && !cheio ? 'data-parcial="1"' : ''}
+              onchange="clMarcar(${c.id}, this.checked)" class="w-5 h-5 accent-emerald-600 cursor-pointer align-middle"
+              title="${cheio ? 'Desmarcar' : 'Confirmar o convite inteiro'}">
+          </td>
+          <td class="px-2 py-2.5">
+            <span class="font-medium text-stone-800">${clEsc(c.nome)}</span>
+            <span class="md:hidden block text-[11px] text-stone-400">${clEsc(c.grupo)}</span>
+            ${site ? `<span class="block text-[11px] text-emerald-700"><i class="inline-block">🌐</i> pelo site: ${site}</span>` : ''}
+            <span class="sm:hidden inline-block mt-1 text-[10px] font-medium px-2 py-0.5 rounded-full ${st.cls}">${st.txt}</span>
+          </td>
+          <td class="px-2 py-2.5 text-stone-500 text-xs hidden md:table-cell">${clEsc(c.grupo) || '—'}</td>
+          <td class="px-1 sm:px-2 py-2.5 text-center">
+            <input type="number" min="1" value="${c.quantidade_esperada}" onchange="clEsperados(${c.id}, this.value)"
+              class="w-11 sm:w-14 border border-stone-200 rounded-md px-1 py-1 text-center text-sm outline-none focus:border-[#8A1538]">
+          </td>
+          <td class="px-2 py-2.5">
+            <div class="flex items-center justify-center gap-0.5 sm:gap-1">
+              <button type="button" onclick="clSomar(${c.id}, -1)" ${c.quantidade_confirmada <= c.confirmados_site ? 'disabled' : ''}
+                class="w-7 h-7 rounded-md border border-stone-200 text-stone-600 hover:bg-stone-100 disabled:opacity-30 disabled:cursor-not-allowed">−</button>
+              <input type="number" min="${c.confirmados_site}" value="${c.quantidade_confirmada}" onchange="clConfirmados(${c.id}, this.value)"
+                class="w-10 sm:w-12 border border-stone-200 rounded-md px-1 py-1 text-center text-sm font-semibold outline-none focus:border-[#8A1538]">
+              <button type="button" onclick="clSomar(${c.id}, 1)"
+                class="w-7 h-7 rounded-md border border-emerald-200 text-emerald-700 hover:bg-emerald-50">+</button>
+            </div>
+          </td>
+          <td class="px-2 py-2.5 text-center hidden sm:table-cell">
+            <span class="text-xs font-medium px-2.5 py-0.5 rounded-full whitespace-nowrap ${st.cls}">${st.txt}</span>
+          </td>
+          <td class="pl-1 pr-3 sm:pr-4 py-2.5 text-right">
+            <button type="button" onclick="clExcluir(${c.id})" class="p-1.5 rounded-md text-stone-300 hover:text-red-600 hover:bg-red-50" title="Remover da lista">✕</button>
+          </td>
+        </tr>`;
+    }
+
+    function clVisivel(c) {
+      if (CL.filtro === 'faltam' && !c.faltam) return false;
+      if (CL.filtro === 'confirmados' && !c.confirmado) return false;
+      if (!CL.busca) return true;
+      const alvo = clNorm([c.nome, c.grupo, c.telefone, ...c.confirmacoes_site.map(r => r.nome)].join(' '));
+      return alvo.includes(CL.busca);
+    }
+
+    function clRender() {
+      const visiveis = CL.dados.filter(clVisivel);
+      document.getElementById('cl-corpo').innerHTML = visiveis.map(clLinha).join('');
+      document.getElementById('cl-vazio').classList.toggle('hidden', visiveis.length > 0);
+
+      const r = CL.resumo;
+      document.getElementById('cl-pessoas-conf').textContent = r.pessoas_confirmadas;
+      document.getElementById('cl-pessoas-faltam').textContent = r.pessoas_faltando;
+      document.getElementById('cl-pessoas-esp').textContent = r.pessoas_esperadas;
+      document.getElementById('cl-conv-conf').textContent = r.convites_confirmados;
+      document.getElementById('cl-conv-total').textContent = r.convites;
+      document.getElementById('cl-tab-contador').textContent = `${r.pessoas_confirmadas}/${r.pessoas_esperadas}`;
+      const pct = r.pessoas_esperadas ? Math.min(100, Math.round(r.pessoas_confirmadas / r.pessoas_esperadas * 100)) : 0;
+      document.getElementById('cl-barra').style.width = pct + '%';
+
+      document.querySelector('[data-cont="todos"]').textContent = `(${CL.dados.length})`;
+      document.querySelector('[data-cont="faltam"]').textContent = `(${CL.dados.filter(c => c.faltam).length})`;
+      document.querySelector('[data-cont="confirmados"]').textContent = `(${CL.dados.filter(c => c.confirmado).length})`;
+      document.querySelectorAll('.cl-filtro').forEach(b => {
+        const ativo = b.dataset.filtro === CL.filtro;
+        b.classList.toggle('bg-[#8A1538]', ativo);
+        b.classList.toggle('text-white', ativo);
+        b.classList.toggle('text-stone-600', !ativo);
+      });
+      document.querySelectorAll('#cl-corpo input[data-parcial]').forEach(i => i.indeterminate = true);
+
+      const grupos = [...new Set(CL.dados.map(c => c.grupo).filter(Boolean))].sort();
+      document.getElementById('cl-grupos').innerHTML = grupos.map(g => `<option value="${clEsc(g)}">`).join('');
+    }
+
+    function clAtualizar(dados) {
+      if (!dados) { clRender(); return; }
+      if (dados.convidado) {
+        const i = CL.dados.findIndex(c => c.id === dados.convidado.id);
+        if (i >= 0) CL.dados[i] = dados.convidado; else CL.dados.push(dados.convidado);
+        CL.dados.sort((a, b) => clNorm(a.nome).localeCompare(clNorm(b.nome)));
+      }
+      clRender();
+    }
+
+    const clAchar = (id) => CL.dados.find(c => c.id === id);
+
+    async function clConfirmados(id, valor) {
+      clAtualizar(await clPost(CL.urls.confirmados(id), {confirmados: Number(valor) || 0}));
+    }
+    function clSomar(id, delta) {
+      const c = clAchar(id);
+      clConfirmados(id, Math.max(c.quantidade_confirmada + delta, 0));
+    }
+    function clMarcar(id, marcado) {
+      const c = clAchar(id);
+      clConfirmados(id, marcado ? Math.max(c.quantidade_esperada, c.quantidade_confirmada) : 0);
+    }
+    async function clEsperados(id, valor) {
+      clAtualizar(await clPost(CL.urls.esperados(id), {quantidade_esperada: Number(valor) || 1}));
+    }
+    async function clExcluir(id) {
+      const c = clAchar(id);
+      if (!confirm(`Remover "${c.nome}" da lista?`)) return;
+      const dados = await clPost(CL.urls.excluir(id));
+      if (dados) CL.dados = CL.dados.filter(x => x.id !== id);
+      clRender();
+    }
+
+    // Editar a quantidade de uma confirmação feita pelo site (aba RSVP e Check-list)
+    async function rsvpQuantidade(id, valor) {
+      const dados = await clPost(`{% url 'painel:rsvp_quantidade' 0 %}`.replace('/0/', `/${id}/`), {quantidade: Number(valor) || 1});
+      if (!dados) return;
+      // mantém os campos da aba RSVP (celular e computador) com o mesmo valor
+      document.querySelectorAll(`.rsvp-qtd[data-rsvp="${id}"]`).forEach(i => i.value = Math.max(Number(valor) || 1, 1));
+      clAtualizar(dados);
+    }
+    function rsvpEditar(id) {
+      const r = CL.dados.flatMap(c => c.confirmacoes_site).find(x => x.id === id);
+      const novo = prompt(`Quantas pessoas vêm na confirmação de ${r.nome}?`, r.quantidade);
+      if (novo === null || Number(novo) === r.quantidade) return;
+      if (!(Number(novo) >= 1)) { alert('Informe um número a partir de 1.'); return; }
+      rsvpQuantidade(id, novo);
+    }
+
+    document.getElementById('cl-form-add').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      const dados = await clPost(CL.urls.adicionar, {
+        nome: f.nome.value, quantidade_esperada: Number(f.quantidade_esperada.value) || 1,
+        grupo: f.grupo.value, confirmado: f.confirmado.checked,
+      });
+      if (!dados) return;
+      clAtualizar(dados);
+      f.nome.value = ''; f.quantidade_esperada.value = 1; f.confirmado.checked = false;
+      f.nome.focus();  // grupo fica preenchido para cadastrar várias pessoas seguidas
+    });
+    document.getElementById('cl-busca').addEventListener('input', (e) => { CL.busca = clNorm(e.target.value); clRender(); });
+    document.querySelectorAll('.cl-filtro').forEach(b => b.addEventListener('click', () => { CL.filtro = b.dataset.filtro; clRender(); }));
+    clRender();
 
     // No celular (<1024px), recolhe os formulários por padrão para facilitar o acesso às abas
     if (window.innerWidth < 1024) {
@@ -968,9 +1252,7 @@
     // Restaura a aba em que o usuário estava antes de recarregar a página
     document.addEventListener('DOMContentLoaded', () => {
       const abaSalva = sessionStorage.getItem('abaPainelNoivos');
-      if (abaSalva && document.getElementById(`aba-${abaSalva}`)) {
-        ativarAba(abaSalva);
-      }
+      ativarAba(abaSalva && document.getElementById(`aba-${abaSalva}`) ? abaSalva : 'checklist');
 
       // Popula filtro de grupos
       const grupos = new Set();

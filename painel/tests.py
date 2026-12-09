@@ -104,3 +104,71 @@ class ApiTests(TestCase):
         self.assertEqual(dados["confirmacao"]["nome"], "Pedro Lima")
         self.assertEqual(dados["convite"]["faltam"], 2)
         self.assertEqual(dados["resumo"]["pessoas_confirmadas"], 3)
+
+
+class CheckListTests(TestCase):
+    def setUp(self):
+        self.client.force_login(get_user_model().objects.create(username="admin"))
+        self.mae = ConvidadoLista.objects.create(nome="Maria Souza", quantidade_esperada=5)
+        RSVP.objects.create(nome_completo="Maria Souza", telefone="1", quantidade_convidados=2)
+
+    def post(self, rota, args=None, **dados):
+        return self.client.post(reverse(f"painel:{rota}", args=args), dados, content_type="application/json")
+
+    def test_aba_renderiza_dados(self):
+        r = self.client.get(reverse("painel:dashboard"))
+        self.assertContains(r, 'id="aba-checklist"')
+        self.assertEqual(r.context["lista_json"][0]["confirmados_site"], 2)
+
+    def test_ajustar_confirmados_respeita_minimo_do_site(self):
+        r = self.post("lista_confirmados", [self.mae.pk], confirmados=4).json()
+        self.assertEqual(r["convidado"]["quantidade_confirmada"], 4)
+        self.assertEqual(r["convidado"]["faltam"], 1)
+        self.assertEqual(r["resumo"]["pessoas_confirmadas"], 4)
+
+        r = self.post("lista_confirmados", [self.mae.pk], confirmados=0).json()
+        self.assertEqual(r["convidado"]["quantidade_confirmada"], 2)  # o que veio do site fica
+
+    def test_marcar_e_desmarcar_sem_site(self):
+        pedro = ConvidadoLista.objects.create(nome="Pedro Lima", quantidade_esperada=3)
+        r = self.post("lista_confirmados", [pedro.pk], confirmados=3).json()
+        self.assertTrue(r["convidado"]["confirmado"])
+        self.assertEqual(r["convidado"]["faltam"], 0)
+        r = self.post("lista_confirmados", [pedro.pk], confirmados=0).json()
+        self.assertFalse(r["convidado"]["confirmado"])
+
+    def test_alterar_esperados(self):
+        r = self.post("lista_esperados", [self.mae.pk], quantidade_esperada=3).json()
+        self.assertEqual(r["convidado"]["faltam"], 1)
+
+    def test_adicionar_ja_confirmado_e_excluir(self):
+        r = self.post("lista_adicionar", nome="Tia Ana", quantidade_esperada=2, grupo="Família", confirmado=True)
+        self.assertEqual(r.status_code, 200)
+        novo = r.json()["convidado"]
+        self.assertEqual((novo["quantidade_confirmada"], novo["grupo"]), (2, "Família"))
+        self.assertEqual(self.post("lista_adicionar", nome=" ").status_code, 400)
+
+        r = self.post("lista_excluir", [novo["id"]]).json()
+        self.assertEqual(r["resumo"]["convites"], 1)
+
+    def test_exige_login(self):
+        self.client.logout()
+        r = self.post("lista_confirmados", [self.mae.pk], confirmados=1)
+        self.assertEqual(r.status_code, 302)
+
+    def test_editar_quantidade_da_confirmacao_do_site(self):
+        rsvp = RSVP.objects.get(nome_completo="Maria Souza")
+        r = self.post("rsvp_quantidade", [rsvp.pk], quantidade=4).json()
+        self.assertEqual(r["convidado"]["id"], self.mae.pk)
+        self.assertEqual(r["convidado"]["quantidade_confirmada"], 4)
+        self.assertEqual(r["resumo"]["pessoas_confirmadas"], 4)
+        rsvp.refresh_from_db()
+        self.assertEqual(rsvp.quantidade_convidados, 4)
+        self.assertEqual(self.post("rsvp_quantidade", [rsvp.pk], quantidade="x").status_code, 400)
+
+    def test_editar_confirmacao_sem_convite(self):
+        solto = RSVP.objects.create(nome_completo="Fulano Sem Lista", telefone="9", quantidade_convidados=1)
+        r = self.post("rsvp_quantidade", [solto.pk], quantidade=3).json()
+        self.assertNotIn("convidado", r)
+        solto.refresh_from_db()
+        self.assertEqual(solto.quantidade_convidados, 3)
