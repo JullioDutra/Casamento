@@ -172,3 +172,46 @@ class CheckListTests(TestCase):
         self.assertNotIn("convidado", r)
         solto.refresh_from_db()
         self.assertEqual(solto.quantidade_convidados, 3)
+
+
+class CasamentoDeNomesTests(TestCase):
+    def setUp(self):
+        self.client.force_login(get_user_model().objects.create(username="admin"))
+
+    def confirmados(self):
+        r = self.client.get(reverse("painel:dashboard"))
+        return {l["nome"]: l["quantidade_confirmada"] for l in r.context["lista_json"]}, r.context["lista_resumo"]
+
+    def test_mesma_confirmacao_nao_conta_em_dois_convites(self):
+        for nome, qtd in [("Ana Vitória", 4), ("Ana Vitória Barbosa", 2), ("Vitória", 4),
+                          ("Leide Sara", 2), ("Sara", 2), ("Irene", 3), ("Mirene", 2)]:
+            ConvidadoLista.objects.create(nome=nome, quantidade_esperada=qtd)
+        for nome, qtd in [("Ana Vitória", 4), ("Leide Sara Silva Costa", 2), ("Mirene Firmino do Nascimento", 3)]:
+            RSVP.objects.create(nome_completo=nome, telefone="1", quantidade_convidados=qtd)
+
+        conf, resumo = self.confirmados()
+        self.assertEqual(conf["Ana Vitória"], 4)        # nome igual ganha
+        self.assertEqual(conf["Ana Vitória Barbosa"], 0)
+        self.assertEqual(conf["Vitória"], 0)
+        self.assertEqual(conf["Leide Sara"], 2)         # nome mais completo ganha
+        self.assertEqual(conf["Sara"], 0)
+        self.assertEqual(conf["Mirene"], 3)
+        self.assertEqual(conf["Irene"], 0)              # "irene" não casa com "mirene"
+        self.assertEqual(resumo["pessoas_confirmadas"], 4 + 2 + 3)
+
+    def test_abreviacao_e_erro_de_digitacao(self):
+        for nome in ["Ana Carol", "Fernardo", "Almir"]:
+            ConvidadoLista.objects.create(nome=nome)
+        for nome in ["Ana Carolina Morais", "Fernando", "Valmiro"]:
+            RSVP.objects.create(nome_completo=nome, telefone="1")
+        conf, _ = self.confirmados()
+        self.assertEqual(conf["Ana Carol"], 1)
+        self.assertEqual(conf["Fernardo"], 1)
+        self.assertEqual(conf["Almir"], 0)
+
+    def test_vinculo_manual_continua_valendo(self):
+        irene = ConvidadoLista.objects.create(nome="Irene", quantidade_esperada=3)
+        rsvp = RSVP.objects.create(nome_completo="Mirene Firmino", telefone="1", quantidade_convidados=3)
+        VinculoRSVP.objects.create(rsvp=rsvp, convidado=irene)
+        conf, _ = self.confirmados()
+        self.assertEqual(conf["Irene"], 3)
