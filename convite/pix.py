@@ -5,6 +5,8 @@ PIX real e escaneável — em vez do desenho estático de exemplo.
 """
 import base64
 import io
+import re
+import unicodedata
 
 import qrcode
 
@@ -29,6 +31,54 @@ def _campo(id_: str, valor: str) -> str:
     return f"{id_}{tamanho}{valor}"
 
 
+def _texto_pix(texto: str, limite: int) -> str:
+    """
+    Deixa o texto no formato aceito pelos bancos: sem acentos, só letras,
+    números, espaço, ponto e hífen, em maiúsculas. Acentos quebram o QR Code,
+    porque o tamanho de cada campo é contado em bytes e "á" ocupa 2.
+    """
+    texto = unicodedata.normalize("NFKD", texto or "").encode("ascii", "ignore").decode("ascii")
+    texto = re.sub(r"[^A-Za-z0-9 .\-]", "", texto)
+    return " ".join(texto.split()).upper()[:limite]
+
+
+def _cpf_valido(digitos: str) -> bool:
+    if len(digitos) != 11 or digitos == digitos[0] * 11:
+        return False
+    numeros = [int(d) for d in digitos]
+    for tamanho in (9, 10):
+        soma = sum(n * peso for n, peso in zip(numeros[:tamanho], range(tamanho + 1, 1, -1)))
+        if (soma * 10 % 11) % 10 != numeros[tamanho]:
+            return False
+    return True
+
+
+def normalizar_chave_pix(chave: str) -> str:
+    """
+    Coloca a chave no formato que o PIX exige: CPF/CNPJ só com números,
+    telefone como +55DDDNUMERO, e-mail e chave aleatória em minúsculas.
+    Aceita a chave digitada com pontos, traços, parênteses ou espaços.
+    """
+    chave = (chave or "").strip()
+    if "@" in chave:
+        return chave.lower()
+    if re.fullmatch(r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}", chave):
+        return chave.lower()
+    digitos = re.sub(r"\D", "", chave)
+    if chave.startswith("+"):
+        return "+" + digitos
+    if len(digitos) == 14:  # CNPJ
+        return digitos
+    parece_telefone = bool(re.search(r"[()\s]", chave))
+    if len(digitos) == 11 and _cpf_valido(digitos) and not parece_telefone:
+        return digitos
+    if len(digitos) in (10, 11):  # telefone com DDD
+        return "+55" + digitos
+    if len(digitos) in (12, 13) and digitos.startswith("55"):
+        return "+" + digitos
+    return chave
+
+
 def gerar_payload_pix(chave: str, nome_recebedor: str, cidade: str, valor=None,
                        descricao: str = "", txid: str = "***") -> str:
     """
@@ -36,13 +86,14 @@ def gerar_payload_pix(chave: str, nome_recebedor: str, cidade: str, valor=None,
     Central. Se `valor` for None, o QR Code fica sem valor fixo (o pagador
     digita o valor no app do banco) — útil para presentes de "Valor Livre".
     """
-    nome_recebedor = (nome_recebedor or "NOIVOS")[:25]
-    cidade = (cidade or "BRASIL")[:15]
-    txid = (txid or "***")[:25]
+    nome_recebedor = _texto_pix(nome_recebedor, 25) or "NOIVOS"
+    cidade = _texto_pix(cidade, 15) or "BRASIL"
+    descricao = _texto_pix(descricao, 40)
+    txid = re.sub(r"[^A-Za-z0-9*]", "", txid or "")[:25] or "***"
 
     gui = _campo("00", "BR.GOV.BCB.PIX")
-    chave_campo = _campo("01", chave)
-    info_adicional = _campo("02", descricao[:40]) if descricao else ""
+    chave_campo = _campo("01", normalizar_chave_pix(chave))
+    info_adicional = _campo("02", descricao) if descricao else ""
     merchant_account_info = _campo("26", gui + chave_campo + info_adicional)
 
     payload = (

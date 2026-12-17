@@ -75,6 +75,13 @@ def dashboard(request):
     )
     proxima_ordem = (ultima_ordem + 1) if ultima_ordem is not None else 1
 
+    convite_por_rsvp = {
+        r.pk: (l["obj"], r in l["rsvps_vinculados"]) for l in linhas for r in l["rsvps_todos"]
+    }
+    rsvps = list(rsvps)
+    for r in rsvps:
+        r.convite_atual, r.vinculo_manual = convite_por_rsvp.get(r.pk, (None, False))
+
     lista_json = [linha_json(l) for l in sorted(linhas, key=lambda l: normalizar_nome(l["obj"].nome))]
 
     context = {
@@ -319,8 +326,14 @@ def excluir_presente(request, pk):
 @login_required
 @require_POST
 def vincular_rsvp(request, pk):
+    """Liga a confirmação a um convite, ou a nenhum ("nenhum"), corrigindo vínculos errados."""
     rsvp = get_object_or_404(RSVP, pk=pk)
-    convidado = ConvidadoLista.objects.filter(pk=request.POST.get("convidado")).first()
+    escolha = request.POST.get("convidado")
+    if escolha == "nenhum":
+        VinculoRSVP.objects.update_or_create(rsvp=rsvp, defaults={"convidado": None})
+        messages.info(request, f"'{rsvp.nome_completo}' não conta mais em nenhum convite.")
+        return redirect("painel:dashboard")
+    convidado = ConvidadoLista.objects.filter(pk=escolha).first() if escolha else None
     if not convidado:
         messages.error(request, "Escolha o convite da lista para vincular.")
         return redirect("painel:dashboard")
@@ -332,13 +345,25 @@ def vincular_rsvp(request, pk):
     return redirect("painel:dashboard")
 
 
+def _convite_do_rsvp(rsvp):
+    linhas, _ = montar_lista()
+    return next((l["obj"].pk for l in linhas if rsvp in l["rsvps_todos"]), None)
+
+
 @login_required
 @require_POST
 def desvincular_rsvp(request, pk):
-    vinculo = get_object_or_404(VinculoRSVP, rsvp_id=pk)
-    nome = vinculo.rsvp.nome_completo
-    vinculo.delete()
-    messages.info(request, f"Vínculo de '{nome}' removido.")
+    """
+    Tira a confirmação do convite em que ela está contando, seja um vínculo
+    feito à mão ou um casamento automático de nomes. Ela passa a aparecer em
+    "Confirmações sem convite" para ser ligada ao convite certo.
+    """
+    rsvp = get_object_or_404(RSVP, pk=pk)
+    convite_antigo = _convite_do_rsvp(rsvp)
+    VinculoRSVP.objects.update_or_create(rsvp=rsvp, defaults={"convidado": None})
+    if request.content_type == "application/json":
+        return _estado(convite_antigo)
+    messages.info(request, f"'{rsvp.nome_completo}' foi desvinculado e está em \"Confirmações sem convite\".")
     return redirect("painel:dashboard")
 
 
@@ -445,6 +470,4 @@ def rsvp_quantidade(request, pk):
         return JsonResponse({"erro": "Quantidade inválida."}, status=400)
     rsvp.quantidade_convidados = quantidade
     rsvp.save(update_fields=["quantidade_convidados"])
-    linhas, _ = montar_lista()
-    convite = next((l["obj"].pk for l in linhas if rsvp in l["rsvps_todos"]), None)
-    return _estado(convite)
+    return _estado(_convite_do_rsvp(rsvp))

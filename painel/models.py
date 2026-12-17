@@ -43,6 +43,9 @@ class VinculoRSVP(models.Model):
     Útil quando quem confirmou não está na lista com o próprio nome (ex: o
     convite está no nome da mãe e o filho confirmou) — a confirmação passa a
     contar dentro daquele convite.
+
+    Sem convite (convidado vazio) significa "não pertence a nenhum convite":
+    usado para desfazer um casamento automático de nomes errado.
     """
     rsvp = models.OneToOneField(
         "convite.RSVP", on_delete=models.CASCADE, related_name="vinculo",
@@ -50,7 +53,7 @@ class VinculoRSVP(models.Model):
     )
     convidado = models.ForeignKey(
         ConvidadoLista, on_delete=models.CASCADE, related_name="vinculos",
-        verbose_name="Convite da lista",
+        verbose_name="Convite da lista", null=True, blank=True,
     )
     criado_em = models.DateTimeField(auto_now_add=True)
 
@@ -59,4 +62,5 @@ class VinculoRSVP(models.Model):
         verbose_name_plural = "Vínculos de confirmações"
 
     def __str__(self):
-        return f"{self.rsvp.nome_completo} → {self.convidado.nome}"
+        destino = self.convidado.nome if self.convidado else "nenhum convite"
+        return f"{self.rsvp.nome_completo} → {destino}"

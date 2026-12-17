@@ -72,12 +72,15 @@ def montar_lista():
     rsvps = list(RSVP.objects.select_related("vinculo").order_by("-criado_em"))
     vinculados = {}
     livres = []
+    sem_convite = []
     for r in rsvps:
         vinculo = getattr(r, "vinculo", None)
-        if vinculo:
-            vinculados.setdefault(vinculo.convidado_id, []).append(r)
-        else:
+        if vinculo is None:
             livres.append(r)
+        elif vinculo.convidado_id is None:
+            sem_convite.append(r)  # desligada à mão: não casa sozinha de novo
+        else:
+            vinculados.setdefault(vinculo.convidado_id, []).append(r)
 
     convidados = list(ConvidadoLista.objects.all())
     automaticos = casar_automaticamente(convidados, livres)
@@ -107,7 +110,7 @@ def montar_lista():
         })
 
     usados = {r.pk for r in automaticos.values()}
-    sem_vinculo = [r for r in livres if r.pk not in usados]
+    sem_vinculo = sem_convite + [r for r in livres if r.pk not in usados]
     return linhas, sem_vinculo
 
 

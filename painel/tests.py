@@ -31,7 +31,7 @@ class VinculoERelatorioTests(TestCase):
         self.assertEqual(list(r.context["rsvps_sem_vinculo"]), [])
 
         self.client.post(reverse("painel:desvincular_rsvp", args=[self.filha.pk]))
-        self.assertFalse(VinculoRSVP.objects.exists())
+        self.assertIsNone(VinculoRSVP.objects.get(rsvp=self.filha).convidado)  # fica "sem convite"
 
     def test_pdf(self):
         VinculoRSVP.objects.create(rsvp=self.filha, convidado=self.mae)
@@ -215,3 +215,44 @@ class CasamentoDeNomesTests(TestCase):
         VinculoRSVP.objects.create(rsvp=rsvp, convidado=irene)
         conf, _ = self.confirmados()
         self.assertEqual(conf["Irene"], 3)
+
+
+class CorrigirVinculoTests(TestCase):
+    def setUp(self):
+        self.client.force_login(get_user_model().objects.create(username="admin"))
+        self.irene = ConvidadoLista.objects.create(nome="Irene", quantidade_esperada=3)
+        self.mirene = ConvidadoLista.objects.create(nome="Mirene", quantidade_esperada=3)
+        self.rsvp = RSVP.objects.create(nome_completo="Irene Souza", telefone="1", quantidade_convidados=2)
+
+    def confirmados(self):
+        r = self.client.get(reverse("painel:dashboard"))
+        return {l["nome"]: l["quantidade_confirmada"] for l in r.context["lista_json"]}, r
+
+    def test_desfazer_casamento_automatico(self):
+        conf, _ = self.confirmados()
+        self.assertEqual(conf["Irene"], 2)  # casou sozinho
+
+        r = self.client.post(reverse("painel:desvincular_rsvp", args=[self.rsvp.pk]), {}, content_type="application/json")
+        self.assertEqual(r.json()["convidado"]["nome"], "Irene")
+        self.assertEqual(r.json()["convidado"]["quantidade_confirmada"], 0)
+
+        conf, resp = self.confirmados()
+        self.assertEqual(conf["Irene"], 0)  # não volta a casar sozinho
+        self.assertEqual([x.pk for x in resp.context["rsvps_sem_vinculo"]], [self.rsvp.pk])
+
+    def test_trocar_de_convite_e_mostrar_convite_atual(self):
+        _, resp = self.confirmados()
+        atual = next(x for x in resp.context["rsvps"] if x.pk == self.rsvp.pk)
+        self.assertEqual((atual.convite_atual, atual.vinculo_manual), (self.irene, False))
+
+        self.client.post(reverse("painel:vincular_rsvp", args=[self.rsvp.pk]), {"convidado": self.mirene.pk})
+        conf, resp = self.confirmados()
+        self.assertEqual((conf["Irene"], conf["Mirene"]), (0, 2))
+        atual = next(x for x in resp.context["rsvps"] if x.pk == self.rsvp.pk)
+        self.assertEqual((atual.convite_atual, atual.vinculo_manual), (self.mirene, True))
+
+    def test_nenhum_convite_pelo_select(self):
+        self.client.post(reverse("painel:vincular_rsvp", args=[self.rsvp.pk]), {"convidado": "nenhum"})
+        conf, resp = self.confirmados()
+        self.assertEqual(conf["Irene"], 0)
+        self.assertContains(resp, "Nenhum convite")
