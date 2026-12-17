@@ -738,7 +738,14 @@
           <div class="flex justify-between items-start">
             <div>
               <span class="font-semibold text-stone-800 block">{{ rsvp.nome_completo }}</span>
-              {% if rsvp.vinculo %}<span class="block text-[11px] text-emerald-700">↳ convite de {{ rsvp.vinculo.convidado.nome }}</span>{% endif %}
+              <form method="post" action="{% url 'painel:vincular_rsvp' rsvp.pk %}" class="mt-1 flex items-center gap-1.5 text-[11px] font-normal">
+                {% csrf_token %}
+                <span class="text-stone-400">Convite:</span>
+                <select name="convidado" onchange="this.form.submit()" onfocus="encherConvites(this)" onpointerdown="encherConvites(this)" title="Trocar o convite em que esta confirmação conta" class="max-w-[15rem] border border-stone-200 rounded-md px-1.5 py-0.5 bg-white text-stone-700 outline-none focus:border-[#8A1538]">
+                  {% if rsvp.convite_atual %}<option value="{{ rsvp.convite_atual.pk }}" selected>{{ rsvp.convite_atual.nome }}{% if not rsvp.vinculo_manual %} (automático){% endif %}</option>{% endif %}
+                  <option value="nenhum" {% if not rsvp.convite_atual %}selected{% endif %}>— Nenhum convite —</option>
+                </select>
+              </form>
               <span class="text-xs text-stone-400">{{ rsvp.telefone|default:"Sem telefone" }} • {{ rsvp.criado_em|date:"d/m/Y H:i" }}</span>
             </div>
             <label class="flex items-center gap-1 text-xs text-[#8A1538] font-medium shrink-0">
@@ -779,7 +786,16 @@
           <tbody class="divide-y divide-stone-100">
             {% for rsvp in rsvps %}
             <tr class="hover:bg-stone-50/50 transition-colors item-rsvp" data-tem-mensagem="{% if rsvp.mensagem %}sim{% else %}nao{% endif %}">
-              <td class="px-6 py-3.5 font-medium text-stone-800 whitespace-nowrap">{{ rsvp.nome_completo }}{% if rsvp.vinculo %}<span class="block text-[11px] font-normal text-emerald-700">↳ convite de {{ rsvp.vinculo.convidado.nome }}</span>{% endif %}</td>
+              <td class="px-6 py-3.5 font-medium text-stone-800 whitespace-nowrap">{{ rsvp.nome_completo }}
+              <form method="post" action="{% url 'painel:vincular_rsvp' rsvp.pk %}" class="mt-1 flex items-center gap-1.5 text-[11px] font-normal">
+                {% csrf_token %}
+                <span class="text-stone-400">Convite:</span>
+                <select name="convidado" onchange="this.form.submit()" onfocus="encherConvites(this)" onpointerdown="encherConvites(this)" title="Trocar o convite em que esta confirmação conta" class="max-w-[15rem] border border-stone-200 rounded-md px-1.5 py-0.5 bg-white text-stone-700 outline-none focus:border-[#8A1538]">
+                  {% if rsvp.convite_atual %}<option value="{{ rsvp.convite_atual.pk }}" selected>{{ rsvp.convite_atual.nome }}{% if not rsvp.vinculo_manual %} (automático){% endif %}</option>{% endif %}
+                  <option value="nenhum" {% if not rsvp.convite_atual %}selected{% endif %}>— Nenhum convite —</option>
+                </select>
+              </form>
+              </td>
               <td class="px-4 py-3.5 text-stone-500 whitespace-nowrap">{{ rsvp.telefone|default:"—" }}</td>
               <td class="px-4 py-3.5 text-center">
                 <input type="number" min="1" value="{{ rsvp.quantidade_convidados }}" data-rsvp="{{ rsvp.pk }}" onchange="rsvpQuantidade({{ rsvp.pk }}, this.value)" title="Editar quantidade" class="rsvp-qtd w-14 border border-stone-200 rounded-md px-1 py-1 text-center text-sm font-semibold outline-none focus:border-[#8A1538]">
@@ -1082,7 +1098,7 @@
     function clLinha(c) {
       const st = clStatus(c);
       const site = c.confirmacoes_site.map(r =>
-        `<button type="button" onclick="rsvpEditar(${r.id})" class="underline decoration-dotted hover:text-emerald-900" title="Editar quantidade desta confirmação">${clEsc(r.nome)} (${r.quantidade})</button>`
+        `<button type="button" onclick="rsvpEditar(${r.id})" class="underline decoration-dotted hover:text-emerald-900" title="Editar quantidade desta confirmação">${clEsc(r.nome)} (${r.quantidade})</button><button type="button" onclick="rsvpDesvincular(${r.id})" class="ml-0.5 px-1 text-stone-400 hover:text-red-600" title="Esta confirmação não é deste convite">×</button>`
       ).join(', ');
       const cheio = c.confirmado && !c.faltam;
       return `
@@ -1202,6 +1218,22 @@
       document.querySelectorAll(`.rsvp-qtd[data-rsvp="${id}"]`).forEach(i => i.value = Math.max(Number(valor) || 1, 1));
       clAtualizar(dados);
     }
+    async function rsvpDesvincular(id) {
+      const r = CL.dados.flatMap(c => c.confirmacoes_site).find(x => x.id === id);
+      if (!confirm(`Tirar a confirmação de ${r.nome} deste convite? Ela vai para "Confirmações sem convite" na aba RSVP, para você ligar ao convite certo.`)) return;
+      clAtualizar(await clPost(`{% url 'painel:desvincular_rsvp' 0 %}`.replace('/0/', `/${id}/`)));
+    }
+
+    // Lista de convites da aba RSVP: preenchida só quando o select é aberto (evita centenas de <option> repetidos)
+    function encherConvites(sel) {
+      if (sel.dataset.cheio) return;
+      sel.dataset.cheio = '1';
+      const atual = sel.value;
+      const opcoes = CL.dados.filter(c => String(c.id) !== atual).map(c => `<option value="${c.id}">${clEsc(c.nome)}${c.grupo ? ' — ' + clEsc(c.grupo) : ''}</option>`).join('');
+      sel.insertAdjacentHTML('beforeend', opcoes);
+      sel.value = atual;
+    }
+
     function rsvpEditar(id) {
       const r = CL.dados.flatMap(c => c.confirmacoes_site).find(x => x.id === id);
       const novo = prompt(`Quantas pessoas vêm na confirmação de ${r.nome}?`, r.quantidade);

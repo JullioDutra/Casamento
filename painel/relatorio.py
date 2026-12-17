@@ -9,16 +9,58 @@ from .models import ConvidadoLista
 from .utils import normalizar_nome
 
 
-def nomes_similares(nome1, nome2):
+def pontuar_nomes(nome1, nome2):
     """
-    Retorna True se os nomes forem pelo menos 80% parecidos ou se um contiver o outro.
-    Útil para não duplicar confirmações quando há erros de digitação.
+    Diz o quanto dois nomes (já normalizados) parecem ser da mesma pessoa, como
+    (classe, semelhança). Classe 0 = não casa; 3 = nome igual; 2 = um nome
+    contido no outro; 1 = só parecido (erro de digitação).
+
+    "Contido" é por palavra inteira (aceitando abreviação no começo da palavra,
+    ex: "ana carol" casa com "ana carolina silva"), para que "irene" não case
+    com "mirene". "Parecido" exige a mesma inicial, para "almir" não casar
+    com "valmiro".
     """
     if not nome1 or not nome2:
-        return False
-    if nome1 in nome2 or nome2 in nome1:
-        return True
-    return difflib.SequenceMatcher(None, nome1, nome2).ratio() > 0.8
+        return (0, 0)
+    if nome1 == nome2:
+        return (3, 1)
+    parecido = difflib.SequenceMatcher(None, nome1, nome2).ratio()
+    curto, longo = sorted((nome1.split(), nome2.split()), key=len)
+    livres = list(longo)
+    for palavra in curto:
+        achada = next((p for p in livres if p.startswith(palavra)), None)
+        if achada is None:
+            break
+        livres.remove(achada)
+    else:
+        return (2, parecido)
+    if parecido > 0.8 and nome1[0] == nome2[0]:
+        return (1, parecido)
+    return (0, 0)
+
+
+def casar_automaticamente(convidados, rsvps):
+    """
+    Liga cada confirmação do site a no máximo um convite (e cada convite a no
+    máximo uma confirmação automática), escolhendo sempre os pares que mais
+    combinam primeiro. Assim a mesma confirmação nunca conta em dois convites.
+    Entre pares do mesmo tipo vale a confirmação mais recente, como antes.
+    """
+    pares = []
+    for c in convidados:
+        nome_c = normalizar_nome(c.nome)
+        for r in rsvps:
+            classe, parecido = pontuar_nomes(nome_c, normalizar_nome(r.nome_completo))
+            if classe:
+                pares.append(((classe, r.criado_em, parecido), c.pk, r))
+    pares.sort(key=lambda p: p[0], reverse=True)
+
+    casados, usados = {}, set()
+    for _, convite_pk, r in pares:
+        if convite_pk not in casados and r.pk not in usados:
+            casados[convite_pk] = r
+            usados.add(r.pk)
+    return casados
 
 
 def montar_lista():
@@ -30,20 +72,22 @@ def montar_lista():
     rsvps = list(RSVP.objects.select_related("vinculo").order_by("-criado_em"))
     vinculados = {}
     livres = []
+    sem_convite = []
     for r in rsvps:
         vinculo = getattr(r, "vinculo", None)
-        if vinculo:
-            vinculados.setdefault(vinculo.convidado_id, []).append(r)
+        if vinculo is None:
+            livres.append(r)
+        elif vinculo.convidado_id is None:
+            sem_convite.append(r)  # desligada à mão: não casa sozinha de novo
         else:
-            livres.append((normalizar_nome(r.nome_completo), r))
+            vinculados.setdefault(vinculo.convidado_id, []).append(r)
 
-    usados = set()
+    convidados = list(ConvidadoLista.objects.all())
+    automaticos = casar_automaticamente(convidados, livres)
+
     linhas = []
-    for c in ConvidadoLista.objects.all():
-        nome_c = normalizar_nome(c.nome)
-        auto = next((r for n, r in livres if nomes_similares(nome_c, n)), None)
-        if auto:
-            usados.add(auto.pk)
+    for c in convidados:
+        auto = automaticos.get(c.pk)
         extras = vinculados.get(c.pk, [])
         rsvps_c = ([auto] if auto else []) + extras
 
@@ -65,7 +109,8 @@ def montar_lista():
             "faltam": max(c.quantidade_esperada - qtd, 0) if confirmado else c.quantidade_esperada,
         })
 
-    sem_vinculo = [r for _, r in livres if r.pk not in usados]
+    usados = {r.pk for r in automaticos.values()}
+    sem_vinculo = sem_convite + [r for r in livres if r.pk not in usados]
     return linhas, sem_vinculo
 
 
