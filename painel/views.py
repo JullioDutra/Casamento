@@ -15,7 +15,7 @@ from convite.models import Presente, Presenteador, RSVP
 from .api import linha_json, resumo
 from .forms import ConvidadoManualForm, PresenteForm, UploadPlanilhaForm
 from .models import ConvidadoLista, VinculoRSVP
-from .relatorio import gerar_pdf, montar_lista
+from .relatorio import achar_repetidas, gerar_pdf, mesma_pessoa, montar_lista
 from .utils import normalizar_nome
 
 try:
@@ -79,7 +79,9 @@ def dashboard(request):
         r.pk: (l["obj"], r in l["rsvps_vinculados"]) for l in linhas for r in l["rsvps_todos"]
     }
     rsvps = list(rsvps)
+    repetidas = achar_repetidas(rsvps)
     for r in rsvps:
+        r.repetida_de = repetidas.get(r.pk)
         r.convite_atual, r.vinculo_manual = convite_por_rsvp.get(r.pk, (None, False))
 
     lista_json = [linha_json(l) for l in sorted(linhas, key=lambda l: normalizar_nome(l["obj"].nome))]
@@ -323,6 +325,16 @@ def excluir_presente(request, pk):
     return redirect("painel:dashboard")
 
 
+def _desligar(rsvp):
+    """
+    Tira a confirmação de qualquer convite. As repetidas da mesma pessoa vão
+    junto, senão uma delas casaria pelo nome com o mesmo convite errado.
+    """
+    livres = RSVP.objects.filter(vinculo__isnull=True).exclude(pk=rsvp.pk)
+    for r in [rsvp] + [r for r in livres if mesma_pessoa(rsvp, r)]:
+        VinculoRSVP.objects.update_or_create(rsvp=r, defaults={"convidado": None})
+
+
 @login_required
 @require_POST
 def vincular_rsvp(request, pk):
@@ -330,7 +342,7 @@ def vincular_rsvp(request, pk):
     rsvp = get_object_or_404(RSVP, pk=pk)
     escolha = request.POST.get("convidado")
     if escolha == "nenhum":
-        VinculoRSVP.objects.update_or_create(rsvp=rsvp, defaults={"convidado": None})
+        _desligar(rsvp)
         messages.info(request, f"'{rsvp.nome_completo}' não conta mais em nenhum convite.")
         return redirect("painel:dashboard")
     convidado = ConvidadoLista.objects.filter(pk=escolha).first() if escolha else None
@@ -360,7 +372,7 @@ def desvincular_rsvp(request, pk):
     """
     rsvp = get_object_or_404(RSVP, pk=pk)
     convite_antigo = _convite_do_rsvp(rsvp)
-    VinculoRSVP.objects.update_or_create(rsvp=rsvp, defaults={"convidado": None})
+    _desligar(rsvp)
     if request.content_type == "application/json":
         return _estado(convite_antigo)
     messages.info(request, f"'{rsvp.nome_completo}' foi desvinculado e está em \"Confirmações sem convite\".")

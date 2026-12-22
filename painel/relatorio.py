@@ -1,4 +1,5 @@
 import difflib
+import re
 from io import BytesIO
 
 from django.utils import timezone
@@ -63,13 +64,55 @@ def casar_automaticamente(convidados, rsvps):
     return casados
 
 
+def mesma_pessoa(a, b):
+    """
+    True se duas confirmações do site são da mesma pessoa que enviou de novo:
+    nome completo igual, ou mesmo telefone com nome equivalente. Telefone igual
+    com nomes diferentes não basta (casais e famílias usam o mesmo número).
+    """
+    nome_a, nome_b = normalizar_nome(a.nome_completo), normalizar_nome(b.nome_completo)
+    menos_palavras = min(len(nome_a.split()), len(nome_b.split()))
+    if nome_a == nome_b and menos_palavras >= 2:
+        return True
+    fone_a, fone_b = (re.sub(r"\D", "", r.telefone or "")[-11:] for r in (a, b))
+    if len(fone_a) < 8 or fone_a != fone_b:
+        return False
+    return nome_a == nome_b or (menos_palavras >= 2 and pontuar_nomes(nome_a, nome_b)[0] == 2)
+
+
+def achar_repetidas(rsvps):
+    """
+    Retorna {pk da repetida: confirmação que vale no lugar dela}. Vale primeiro
+    a vinculada à mão a um convite, depois a que está livre para casar pelo
+    nome e por último a desligada; entre iguais, a mais recente. As vinculadas
+    à mão nunca são repetidas: foi uma escolha dos noivos.
+    """
+    def prioridade(r):
+        vinculo = getattr(r, "vinculo", None)
+        if vinculo is None:
+            return 1
+        return 2 if vinculo.convidado_id else 0
+
+    validas, repetidas = [], {}
+    for r in sorted(rsvps, key=lambda r: (prioridade(r), r.criado_em), reverse=True):
+        original = next((v for v in validas if mesma_pessoa(v, r)), None)
+        if original and prioridade(r) < 2:
+            repetidas[r.pk] = original
+        else:
+            validas.append(r)
+    return repetidas
+
+
 def montar_lista():
     """
     Cruza a lista mestre com os RSVPs do site. Cada convite recebe:
     o RSVP que bate pelo nome, mais os RSVPs vinculados manualmente.
+    Confirmações repetidas da mesma pessoa ficam de fora.
     Retorna (linhas, rsvps_sem_vinculo).
     """
     rsvps = list(RSVP.objects.select_related("vinculo").order_by("-criado_em"))
+    repetidas = achar_repetidas(rsvps)
+    rsvps = [r for r in rsvps if r.pk not in repetidas]
     vinculados = {}
     livres = []
     sem_convite = []

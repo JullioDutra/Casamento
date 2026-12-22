@@ -256,3 +256,45 @@ class CorrigirVinculoTests(TestCase):
         conf, resp = self.confirmados()
         self.assertEqual(conf["Irene"], 0)
         self.assertContains(resp, "Nenhum convite")
+
+
+class ConfirmacaoRepetidaTests(TestCase):
+    def setUp(self):
+        self.client.force_login(get_user_model().objects.create(username="admin"))
+        self.adriano = ConvidadoLista.objects.create(nome="Adriano", quantidade_esperada=4)
+        self.antiga = self.confirmar("Adriano José A. Ferreira", "62900000001", 4)
+        self.nova = self.confirmar("Adriano José A. Ferreira", "(62) 90000-0001", 4)
+
+    def confirmar(self, nome, telefone, qtd=1):
+        return RSVP.objects.create(nome_completo=nome, telefone=telefone, quantidade_convidados=qtd)
+
+    def painel(self):
+        r = self.client.get(reverse("painel:dashboard"))
+        conf = {l["nome"]: l["quantidade_confirmada"] for l in r.context["lista_json"]}
+        return conf, [x.pk for x in r.context["rsvps_sem_vinculo"]], r
+
+    def test_repetida_nao_fica_pendente_nem_soma(self):
+        conf, pendentes, r = self.painel()
+        self.assertEqual((conf["Adriano"], pendentes), (4, []))
+        self.assertContains(r, "Repetida: vale a de")
+
+    def test_vincular_a_antiga_nao_conta_em_dobro(self):
+        self.client.post(reverse("painel:vincular_rsvp", args=[self.antiga.pk]), {"convidado": self.adriano.pk})
+        conf, pendentes, _ = self.painel()
+        self.assertEqual((conf["Adriano"], pendentes), (4, []))
+
+    def test_desligar_leva_as_repetidas_junto(self):
+        self.client.post(reverse("painel:desvincular_rsvp", args=[self.nova.pk]))
+        conf, pendentes, _ = self.painel()
+        self.assertEqual((conf["Adriano"], pendentes), (0, [self.nova.pk]))
+
+    def test_antiga_ja_desligada_some_dos_pendentes(self):
+        VinculoRSVP.objects.create(rsvp=self.antiga, convidado=None)
+        conf, pendentes, _ = self.painel()
+        self.assertEqual((conf["Adriano"], pendentes), (4, []))
+
+    def test_pessoas_diferentes_continuam_pendentes(self):
+        outra = self.confirmar("Evelyn Santos", "62900000001")         # mesmo telefone, outra pessoa
+        g1 = self.confirmar("Guilherme", "62900000002")
+        g2 = self.confirmar("Guilherme", "62900000003")                # só o primeiro nome igual
+        self.assertCountEqual(self.painel()[1], [outra.pk, g1.pk, g2.pk])
