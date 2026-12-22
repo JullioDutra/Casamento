@@ -738,6 +738,7 @@
           <div class="flex justify-between items-start">
             <div>
               <span class="font-semibold text-stone-800 block">{{ rsvp.nome_completo }}</span>
+              {% if rsvp.repetida_de %}<span class="block mt-1 text-[11px] font-normal text-amber-700">Repetida: vale a de {{ rsvp.repetida_de.criado_em|date:"d/m/Y H:i" }} ({{ rsvp.repetida_de.quantidade_convidados }} pess.)</span>{% endif %}
               <form method="post" action="{% url 'painel:vincular_rsvp' rsvp.pk %}" class="mt-1 flex items-center gap-1.5 text-[11px] font-normal">
                 {% csrf_token %}
                 <span class="text-stone-400">Convite:</span>
@@ -787,6 +788,7 @@
             {% for rsvp in rsvps %}
             <tr class="hover:bg-stone-50/50 transition-colors item-rsvp" data-tem-mensagem="{% if rsvp.mensagem %}sim{% else %}nao{% endif %}">
               <td class="px-6 py-3.5 font-medium text-stone-800 whitespace-nowrap">{{ rsvp.nome_completo }}
+              {% if rsvp.repetida_de %}<span class="block mt-1 text-[11px] font-normal text-amber-700">Repetida: vale a de {{ rsvp.repetida_de.criado_em|date:"d/m/Y H:i" }} ({{ rsvp.repetida_de.quantidade_convidados }} pess.)</span>{% endif %}
               <form method="post" action="{% url 'painel:vincular_rsvp' rsvp.pk %}" class="mt-1 flex items-center gap-1.5 text-[11px] font-normal">
                 {% csrf_token %}
                 <span class="text-stone-400">Convite:</span>
